@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "installCommand": "npm ci --ignore-scripts",
   "functions": { "api/coach.js": { "maxDuration": 45 } },
   "headers": [
     {
