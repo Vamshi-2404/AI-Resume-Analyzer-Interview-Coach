@@ -3,3 +3,7 @@ __pycache__/
 .vscode/
 .venv/
 *.pyc
+node_modules/
+dist/
+.env.*
+.vercel/
