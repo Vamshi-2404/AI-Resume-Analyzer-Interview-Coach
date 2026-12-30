@@ -482,3 +482,87 @@ p[role] {
     padding: 0;
   }
 }
+body {
+  font-family: "Manrope Variable", system-ui, sans-serif;
+  --accent: #5b43c8;
+  background: #f5f6fa;
+}
+.loading {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+}
+.shell aside {
+  background: linear-gradient(160deg, #201e42, #141329);
+  color: white;
+  border: none;
+}
+.shell aside small,
+.shell aside .account {
+  color: #b3b2ce;
+}
+.shell .account {
+  border-color: #ffffff21;
+}
+.shell .account div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shell .account b {
+  color: white;
+}
+.shell nav button {
+  color: #cecee6;
+  margin-bottom: 7px;
+}
+.shell nav .selected,
+.shell nav button:hover {
+  background: #ffffff17;
+  color: #fff;
+}
+.shell nav .selected svg {
+  color: #bdadff;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.logout {
+  font-size: 13px;
+  padding: 8px 12px;
+}
+.shell .hero {
+  background:
+    radial-gradient(ellipse at 87% 130%, #e5a09f, transparent 45%),
+    linear-gradient(120deg, #211c46, #514092);
+  color: white;
+}
+.hero small {
+  color: #d2c5ff;
+}
+.shell .hero p {
+  color: #e5e2f8;
+}
+.shell .art > svg {
+  fill: #ffceaa;
+  color: #ffceaa;
+}
+.shell section {
+  box-shadow: 0 6px 30px #24214605;
+}
+:focus-visible {
+  outline: 3px solid #987ee8;
+  outline-offset: 3px;
+}
+@media (max-width: 650px) {
+  .topbar .pill {
+    display: none;
+  }
+  .shell header {
+    padding-inline: 14px;
+  }
+  .shell .logout {
+    padding: 7px 10px;
+  }
+}

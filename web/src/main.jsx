@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Layers,
+  LogOut,
   FileText,
   MessagesSquare,
   Mic,
@@ -23,7 +23,9 @@ import {
 } from "lucide-react";
 import { analyze, coverage, schemas, valid, retrieve } from "./core";
 import { db, ask, extract } from "./service";
+import "@fontsource-variable/manrope";
 import "./style.css";
+import Auth, { Logo } from "./Auth";
 const sections = [
   "Résumé review",
   "Coach chat",
@@ -32,19 +34,58 @@ const sections = [
   "Settings",
 ];
 const icons = [FileText, MessagesSquare, Mic, ChartNoAxesColumn, Settings];
-const guestKey = "coach-v2-guest";
 function Root() {
   const [session, set] = useState(db ? undefined : null);
+  const [problem, fail] = useState(false);
   useEffect(() => {
     if (!db) return;
-    const listener = db.auth.onAuthStateChange((_, s) => set(s));
-    return () => listener.data.subscription.unsubscribe();
+    let sequence = 0;
+    const listener = db.auth.onAuthStateChange((event, next) => {
+      const version = ++sequence;
+      if (!next) {
+        set(null);
+        if (event === "SIGNED_OUT") history.replaceState({}, "", "/signin");
+        return;
+      }
+      setTimeout(async () => {
+        try {
+          const { data, error } = await db.auth.getUser(next.access_token);
+          if (version !== sequence) return;
+          if (
+            error ||
+            !data.user?.email_confirmed_at ||
+            data.user.id !== next.user.id
+          )
+            throw Error();
+          history.replaceState({}, "", "/");
+          document.title = "Interview.AI · Workspace";
+          fail(false);
+          set({ ...next, user: data.user });
+        } catch {
+          if (version === sequence) {
+            set(null);
+            fail(true);
+          }
+        }
+      }, 0);
+    });
+    return () => {
+      sequence++;
+      listener.data.subscription.unsubscribe();
+    };
   }, []);
-  return session === undefined ? (
-    "Loading…"
-  ) : (
-    <App key={session?.user.id || "guest"} session={session} />
-  );
+  if (session === undefined)
+    return <div className="loading">Verifying your session…</div>;
+  if (!session)
+    return (
+      <>
+        {problem && (
+          <p role="alert">Session verification failed. Please sign in again.</p>
+        )}
+        <Auth />
+      </>
+    );
+  return <App key={session.user.id} session={session} />;
 }
 function App({ session }) {
   const [events, update] = useState([]),
@@ -62,9 +103,6 @@ function App({ session }) {
     [question, K] = useState(""),
     [response, A] = useState(""),
     [listening, L] = useState(false);
-  const [email, E] = useState(""),
-    [otp, O] = useState(""),
-    [sent, sentCode] = useState(false);
   const profile = events.find((e) => e.kind === "profile")?.body,
     chats = events.filter((e) => e.kind === "chat"),
     turns = chats.filter((e) => e.body.thread === thread).reverse(),
@@ -91,10 +129,11 @@ function App({ session }) {
   useEffect(() => {
     run("Opening workspace", async () => {
       let rows;
-      if (session) {
+      {
         const { data, error } = await db
           .from("coach_events")
           .select("id,kind,created_at,body")
+          .eq("owner_id", session.user.id)
           .order("created_at", { ascending: false })
           .limit(200);
         if (error)
@@ -102,7 +141,7 @@ function App({ session }) {
             "Unable to load private history. Check Supabase configuration and reload.",
           );
         rows = data;
-      } else rows = JSON.parse(localStorage.getItem(guestKey) || "[]");
+      }
       rows = rows.filter(valid);
       update(rows);
       const p = rows.find((e) => e.kind === "profile");
@@ -121,7 +160,7 @@ function App({ session }) {
       created_at: new Date().toISOString(),
       id: crypto.randomUUID(),
     };
-    if (session) {
+    {
       const { data, error } = await db
         .from("coach_events")
         .insert(row)
@@ -132,7 +171,7 @@ function App({ session }) {
       Object.assign(item, data);
     }
     const rows = [item, ...events].slice(0, 200);
-    if (!session) localStorage.setItem(guestKey, JSON.stringify(rows));
+
     update(rows);
   }
   function review() {
@@ -146,17 +185,16 @@ function App({ session }) {
           ? await (await import("./model")).similarity(resume, job)
           : null;
       let data = analyze(resume, role.trim(), job, sim);
-      if (session)
-        try {
-          Object.assign(
-            data,
-            await ask("profile", { role, resume, job }, session),
-          );
-        } catch {
-          say(
-            "AI unavailable. Showing local keyword results and practice prompts.",
-          );
-        }
+      try {
+        Object.assign(
+          data,
+          await ask("profile", { role, resume, job }, session),
+        );
+      } catch {
+        say(
+          "AI unavailable. Showing local keyword results and practice prompts.",
+        );
+      }
       await save("profile", data);
       fill(data);
       A("");
@@ -209,27 +247,20 @@ function App({ session }) {
         )
       )
         return;
-      if (session) {
+      {
         const { error } = await db
           .from("coach_events")
           .delete()
           .eq("owner_id", session.user.id);
         if (error) throw error;
-      } else localStorage.removeItem(guestKey);
+      }
       location.reload();
     });
   }
-  function login() {
-    run("Connecting", async () => {
-      const { error } = sent
-        ? await db.auth.verifyOtp({ email, token: otp.trim(), type: "email" })
-        : await db.auth.signInWithOtp({
-            email,
-            options: { emailRedirectTo: location.origin },
-          });
+  function logout() {
+    run("Signing out", async () => {
+      const { error } = await db.auth.signOut({ scope: "local" });
       if (error) throw error;
-      sentCode(true);
-      say("Check your email for a sign-in link or code.");
     });
   }
   const sample = () => {
@@ -250,12 +281,7 @@ function App({ session }) {
   return (
     <div className="shell">
       <aside>
-        <div className="brand">
-          <i>
-            <Layers />
-          </i>
-          Interview<span>.AI</span>
-        </div>
+        <Logo />
         <small>Workspace</small>
         <nav>
           {sections.map((s, i) => {
@@ -277,30 +303,41 @@ function App({ session }) {
         <div className="account">
           <ShieldCheck />
           <div>
-            <b>{session ? "Private account" : "Guest workspace"}</b>
+            <b>{session.user.email}</b>
             <br />
-            {session ? "Synced with Supabase" : "Saved in this browser"}
+            {ready ? "History loaded" : "Loading history"}
           </div>
         </div>
       </aside>
       <main>
         <header>
           <b>{sections[page]}</b>
-          <button className="pill" onClick={() => nav(4)}>
-            <Lock />
-            {session ? "Cloud memory" : "Device memory"}
-          </button>
+          <div className="topbar">
+            <button className="pill" onClick={() => nav(4)}>
+              <Lock />
+              Private workspace
+            </button>
+            <button className="logout" onClick={logout} disabled={!!busy}>
+              <LogOut />
+              Sign out
+            </button>
+          </div>
         </header>
         <article>
           {note && <p role="alert">{note}</p>}
           {busy && <p role="status">{busy}…</p>}
-          <fieldset disabled={!!busy}>
+          {!ready && !busy && (
+            <button onClick={() => location.reload()}>
+              Retry loading history
+            </button>
+          )}
+          <fieldset disabled={!!busy || !ready}>
             {page === 0 && editing && (
               <>
                 <div className="hero">
                   <div>
-                    <small>Résumé review</small>
-                    <h1>How well do you match?</h1>
+                    <small>01 / Résumé review</small>
+                    <h1>Find your fit.</h1>
                     <p>
                       Compare your résumé with a job and get a tailored practice
                       plan.
@@ -641,46 +678,10 @@ function App({ session }) {
                 <h1>Settings</h1>
                 <section>
                   <h2>Memory & privacy</h2>
-                  {session ? (
-                    <>
-                      <p>{session.user.email}</p>
-                      <button onClick={() => db.auth.signOut()}>
-                        Sign out
-                      </button>
-                    </>
-                  ) : db ? (
-                    <>
-                      <label>
-                        Email
-                        <input
-                          type="email"
-                          value={email}
-                          onChange={(e) => E(e.target.value)}
-                        />
-                      </label>
-                      {sent && (
-                        <label>
-                          Verification code
-                          <input
-                            value={otp}
-                            onChange={(e) => O(e.target.value)}
-                          />
-                        </label>
-                      )}
-                      <button onClick={login}>
-                        {sent ? "Verify code" : "Email me a sign-in link"}
-                      </button>
-                    </>
-                  ) : (
-                    <p>
-                      Supabase is not configured on this deployment. Cloud
-                      sign-in is unavailable.
-                    </p>
-                  )}
+                  <p>{session.user.email}</p>
                   <p>
-                    Guest records stay in this browser, separate from signed-in
-                    records. The coach searches the latest 200 records. New
-                    chats share this memory.
+                    The coach searches the latest 200 records. New chats share
+                    this memory.
                   </p>
                   <button onClick={clear}>
                     <Trash2 />
@@ -691,9 +692,9 @@ function App({ session }) {
             )}
             <footer>
               <Lock />
-              {session
-                ? "Reviews, practice and chats are saved in Supabase. Relevant text goes to the configured AI provider via Vercel or Groq. Remove sensitive details first."
-                : "Guest data stays in this browser. Chat and answer evaluation use an optional local AI download. Clear data on shared devices."}
+              Reviews, practice and chats are saved in Supabase. Relevant text
+              goes to the configured AI provider. Remove sensitive details
+              first.
             </footer>
           </fieldset>
         </article>

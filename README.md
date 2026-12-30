@@ -1,54 +1,55 @@
-# Interview.AI · Version 2.0
+# Interview.AI 2.1
 
-Compare a résumé with a job, rehearse an interview and ask follow-up questions grounded in prior practice. The web app is in [web](web). The original Python files at the repository root remain available as the legacy Streamlit prototype.
+A private interview workspace with résumé review, chat grounded in saved records, and role-specific practice. The Vercel application is in [web](web). The original Streamlit prototype at the repository root is separate.
 
-![Guest workspace showing the résumé upload and job description form](docs/workspace.png)
+![Sign-in screen with Google and email options](docs/sign-in.png)
 
-## Try it
+## Account access
 
-Choose **Try a sample** and **Review résumé**. Select a practice question, type or dictate an answer, then evaluate it. Start a new chat and ask what to improve from that practice. Use **Settings → Clear all workspace data** to remove saved records.
+Visit **/register** to create an account or **/signin** to return. Choose Google or request an email code. Email sign-in disables automatic account creation. Google handles new and returning users through a shared OAuth flow. The two methods are alternatives. A Gmail address also works with email codes.
 
-- Keyword coverage counts unique normalized job terms present in the résumé. It omits common filler words, displays up to 15 examples per group and hides the percentage without meaningful job text. It cannot predict employer decisions.
-- The optional semantic comparison uses MiniLM in the browser. It averages each job chunk’s best cosine similarity against résumé chunks. Both measures are descriptive.
-- Text PDFs and TXT files up to 5 MB are supported. Scanned PDFs need OCR first. Print the report to PDF from the review screen.
-- Voice input depends on browser support and may send audio to the browser's speech service. Text answers always work.
+The app verifies the Supabase identity and confirmed email before loading the workspace. A deployment without Supabase configuration stays locked. Previous guest history is never silently imported from a shared browser.
+
+![Signed-in workspace with sample data](docs/workspace.png)
+
+## Deployment checklist
+
+1. Use the **web** root in Vercel. Use Node 24, Vite, and the included vercel.json. Set the production origin in **Supabase → Authentication → URL Configuration** as Site URL and add the exact redirect URL including the trailing slash. For local testing allow http://localhost:5173/ separately.
+2. Run [schema.sql](web/schema.sql) once on a new Supabase database. It creates coach_events with explicit grants and per-user row-level security. Never disable RLS for debugging.
+3. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY for build and runtime on Vercel. Use only a publishable key here. Keep all secret and service-role keys out of the client.
+4. Enable email signups and email confirmations in Supabase. In **Authentication → Email Templates** set **both** Confirm signup and Magic link or OTP to the [code template](web/templates/otp.html). Configure a verified transactional SMTP sender for external recipients. Supabase’s default sender restricts recipients and has low rate limits. See [email OTP](https://supabase.com/docs/guides/auth/auth-email-passwordless).
+5. Create a Google OAuth web client using your app origin and the callback URL shown in Supabase, normally https://PROJECT_REF.supabase.co/auth/v1/callback. Add the Google client ID and secret in **Supabase → Authentication → Providers → Google**, then enable the provider. Keep the client secret in Supabase only. Add test users if Google consent is in testing mode. See [Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google).
+6. The server checks the Supabase bearer token before using OpenAI GPT‑4.1 mini through AI Gateway with Vercel OIDC. Check available credits or configure server-only AI_GATEWAY_API_KEY. Optionally set server-only GROQ_API_KEY to use Groq instead. Configure spending limits before opening registration. The throttle applies per running function instance.
+7. Redeploy after setting environment variables. Register two test users, save a sample review and chat on one, and check that the other has an empty workspace. Sign back in to the first account on another browser. Test both email code and Google, then remove the test data in Settings.
 
 ## Memory and privacy
 
 ```mermaid
 flowchart LR
-  PDF[PDF or text] --> UI[React workspace]
-  UI <--> Store[Guest local storage or Supabase with RLS]
-  Store --> Search[Rank résumé chunks and past turns]
+  Auth[Supabase Auth] --> UI[React workspace]
+  UI <--> Store[Supabase PostgreSQL with RLS]
+  Store --> Search[Rank résumé excerpts and chat turns]
   Search --> UI
-  UI --> Local[Guest Qwen on device]
   UI --> API[Authenticated Vercel function]
-  API --> AI[OpenAI via AI Gateway or Groq]
+  API --> AI[OpenAI through AI Gateway or Groq]
 ```
 
-Retrieval augments the prompt with recent conversation turns, the latest target, résumé excerpts and keyword-ranked evidence from across chats and practice. The coach can refer to previous chats without training model weights. Search uses up to 200 recent records. Older cloud records remain until deleted. Clearing memory deletes all records for the active workspace. Guest history remains on the browser when you sign in and does not merge with your account.
+The coach retrieves recent turns, résumé chunks and relevant prior conversations or practice feedback from up to 200 recent records. This is retrieval at prompt time. It does not train model weights. Older records remain until deleted. Settings clears all cloud records for the active account.
 
-Guest review uses local rules. Guest chat and evaluation require a one-time Qwen 0.5B model download from Hugging Face, substantial RAM and WebAssembly. Small models may produce incomplete or invalid feedback. The app rejects invalid structured scores. For signed-in reviews the full résumé and listing go to the provider. Chat sends the current question and selected context. Avoid sensitive data.
+The PDF is parsed in the browser. Reviews send extracted text and the listing to the AI provider. Chat sends the current question and selected context. Voice recognition may send audio to your browser's speech service. Avoid sensitive information.
+
+Keyword coverage compares unique normalized job terms and hides the percentage without meaningful job text. The optional MiniLM comparison downloads model files and averages each job chunk’s best cosine similarity against résumé chunks in the browser. These measures do not predict an employer's decisions.
 
 ## Development
 
-Use Node 24. From the repository root run:
+From the repository root run
 
 ```sh
 cd web
 npm ci --ignore-scripts
 npm test
-npm run dev
 npm run build
+npm run dev
 ```
 
-Vite alone runs the guest app. Use Vercel CLI with the project linked for local serverless routes. Set the Vercel project root to **web** and framework to **Vite**.
-
-## Supabase and cloud AI
-
-1. Create a Supabase project, run [schema.sql](web/schema.sql) once and enable email authentication. Set the Auth site URL to the production origin and allow any development redirects. The default email template uses a magic link. Code entry needs a template containing the token.
-2. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in Vercel and redeploy. Only publishable keys belong in browser variables. Never supply a service role key. The SQL restricts reads, inserts and deletes to the authenticated owner.
-3. The server verifies each bearer token using Supabase Auth. It defaults to OpenAI GPT‑4.1 mini through Vercel AI Gateway with OIDC. Check credit availability or configure server-only AI_GATEWAY_API_KEY. Optional server-only GROQ_API_KEY selects Llama 3.3 70B on Groq instead. Cloud calls may incur charges. Set provider spending limits before opening sign-ups to a large audience. The built-in throttle applies per running function instance.
-4. Test two accounts with distinct sample résumés and check retrieval, reload, sign-out and deletion. The browser downloads only records allowed by row-level policies.
-
-Tests cover scoring, retrieval, schema validation and unauthenticated access. CI builds the web client. Live provider and database checks require a configured project.
+Vite needs the two public Supabase variables in web/.env.local. Use a linked Vercel development server to include the AI route. Tests cover scoring, retrieval, validation, anonymous requests and PostgreSQL row isolation. The database test uses PGlite and a simulated auth.uid() in an isolated database.
